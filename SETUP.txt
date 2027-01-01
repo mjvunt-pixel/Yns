@@ -1,0 +1,20 @@
+YNS CLIENT CODE SERVER SETUP (free Cloudflare account)
+
+1. Sign up at dash.cloudflare.com and open Workers & Pages.
+2. Choose Create application, pick the Hello World template, name it lispify-codes and deploy it.
+3. Open its code editor, delete everything there, paste in all of worker.js and deploy.
+4. In the menu, find D1 SQL databases and create one called lispify-codes.
+5. Back in your Worker, open Bindings and add a D1 database binding.
+   Variable name: DB        Database: lispify-codes
+6. In your Worker, open Settings, then Variables and Secrets, then Add.
+   Type: Secret        Name: ADMIN_PASSWORD        Value: a long password only you know (12+ characters)
+   Then press Deploy.
+7. Open your Worker's address (it ends in workers.dev) and sign in with that password.
+   If something is missing, the page tells you what.
+
+Never share ADMIN_PASSWORD. The address is fine to share.
+8. In the game, press Right Shift, open Admin, paste the address and sign in with the same password.
+   No rebuild is needed. Press Copy next to a code to get an invite for a friend.
+
+UPDATING AN OLDER SERVER: open your Worker, press Edit code, replace everything with the new worker.js and press Deploy.
+Your codes, friends and password are kept.
