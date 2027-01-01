@@ -25,6 +25,7 @@ const setup = db => ready ??= db.batch([
   db.prepare("CREATE TABLE IF NOT EXISTS users (code_id INTEGER NOT NULL, uuid TEXT NOT NULL, name TEXT NOT NULL, token TEXT NOT NULL, seen INTEGER NOT NULL, PRIMARY KEY (code_id, uuid))"),
   db.prepare("CREATE TABLE IF NOT EXISTS team (uuid TEXT PRIMARY KEY, name TEXT NOT NULL, friends TEXT NOT NULL, x INTEGER, y INTEGER, z INTEGER, world TEXT, server TEXT, at INTEGER NOT NULL)"),
   db.prepare("CREATE TABLE IF NOT EXISTS tries (ip TEXT NOT NULL, at INTEGER NOT NULL)"),
+  db.prepare("CREATE TABLE IF NOT EXISTS waypoints (id INTEGER PRIMARY KEY, uuid TEXT NOT NULL, name TEXT NOT NULL, x INTEGER NOT NULL, y INTEGER NOT NULL, z INTEGER NOT NULL, world TEXT NOT NULL DEFAULT 'overworld', color INTEGER NOT NULL DEFAULT 16777215, at INTEGER NOT NULL)"),
 ])
   // added later: whether people on a code may use the cheats page. Servers from before that get the new column here.
   .then(() => db.prepare("ALTER TABLE codes ADD COLUMN cheats INTEGER NOT NULL DEFAULT 0").run().catch(e => { if (!/duplicate column/i.test(String(e?.message) + String(e?.cause?.message))) throw e; }))
@@ -71,9 +72,35 @@ async function team(db, b) {
   const friends = (Array.isArray(b.friends) ? b.friends : []).slice(0, 20).map(f => String(f).toLowerCase()).filter(f => /^\w{1,16}$/.test(f));
   const n = v => Math.max(-3e7, Math.min(3e7, Math.trunc(Number(v)) || 0)), now = Date.now();
   await db.prepare("INSERT OR REPLACE INTO team VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(uuid, me.name, JSON.stringify(friends), n(b.x), n(b.y), n(b.z), String(b.world ?? "").slice(0, 40), String(b.server ?? "").slice(0, 24), now).run();
-  if (!friends.length) return json({ ok: true, friends: [] });
+  // waypoint actions
+  if (b.wp === "add") {
+    const wpName = String(b.wpName ?? "").slice(0, 20), wpX = Math.trunc(Number(b.wpX) || 0), wpY = Math.trunc(Number(b.wpY) || 0), wpZ = Math.trunc(Number(b.wpZ) || 0);
+    const wpWorld = String(b.wpWorld ?? "overworld").slice(0, 40), wpColor = Math.max(0, Math.min(16777215, Math.trunc(Number(b.wpColor)) || 16777215));
+    const count = (await db.prepare("SELECT COUNT(*) AS n FROM waypoints WHERE uuid = ?").bind(uuid).first()).n;
+    if (count >= 50) return no("You can only have 50 waypoints.");
+    if (!wpName.trim()) return no("Give the waypoint a name.");
+    await db.prepare("INSERT INTO waypoints (uuid, name, x, y, z, world, color, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(uuid, wpName.trim(), wpX, wpY, wpZ, wpWorld, wpColor, now).run();
+  }
+  if (b.wp === "delete") {
+    await db.prepare("DELETE FROM waypoints WHERE id = ? AND uuid = ?").bind(Number(b.wpId) || 0, uuid).run();
+  }
+  // get own waypoints
+  const myWaypoints = (await db.prepare("SELECT id, name, x, y, z, world, color FROM waypoints WHERE uuid = ?").bind(uuid).all()).results;
+  if (!friends.length) return json({ ok: true, friends: [], waypoints: myWaypoints, teamWaypoints: [] });
   const r = await db.prepare(`SELECT name, friends, x, y, z, world, server FROM team WHERE at > ? AND uuid <> ? AND lower(name) IN (${friends.map(() => "?").join(",")})`).bind(now - 15000, uuid, ...friends).all();
-  return json({ ok: true, friends: r.results.filter(f => JSON.parse(f.friends).includes(me.name.toLowerCase())).map(({ friends: _, ...f }) => f) });
+  const mutualFriends = r.results.filter(f => JSON.parse(f.friends).includes(me.name.toLowerCase()));
+  // get waypoints from mutual friends
+  const mutualUuids = [];
+  for (const mf of mutualFriends) {
+    const row = await db.prepare("SELECT uuid FROM team WHERE name = ?").bind(mf.name).first();
+    if (row) mutualUuids.push(row.uuid);
+  }
+  let teamWaypoints = [];
+  if (mutualUuids.length) {
+    const wp = await db.prepare(`SELECT w.name, w.x, w.y, w.z, w.world, w.color, t.name AS owner FROM waypoints w JOIN team t ON t.uuid = w.uuid WHERE w.uuid IN (${mutualUuids.map(() => "?").join(",")})`).bind(...mutualUuids).all();
+    teamWaypoints = wp.results;
+  }
+  return json({ ok: true, friends: mutualFriends.map(({ friends: _, ...f }) => f), waypoints: myWaypoints, teamWaypoints });
 }
 
 async function register(db, b) {
