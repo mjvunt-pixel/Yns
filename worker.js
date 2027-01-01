@@ -145,16 +145,21 @@ const PAGE = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="v
 <style>
 *{box-sizing:border-box}body{margin:0;background:#131118;color:#f4f2f8;font:15px/1.5 system-ui,sans-serif}main{max-width:820px;margin:0 auto;padding:32px 20px 80px}
 body:before{content:"";display:block;height:3px;background:linear-gradient(90deg,#6a4dff,#c22bd6)}
-h1{font-size:28px;margin:0 0 20px}p{color:#b7b2c0}form{display:flex;gap:10px;flex-wrap:wrap;align-items:end;margin-bottom:24px}label{display:grid;gap:5px;font-size:13px;color:#b7b2c0;flex:1 1 180px}label.n{flex:0 0 130px}
+h1{font-size:28px;margin:0 0 20px}h2{font-size:20px;margin:24px 0 12px}p{color:#b7b2c0}form{display:flex;gap:10px;flex-wrap:wrap;align-items:end;margin-bottom:24px}label{display:grid;gap:5px;font-size:13px;color:#b7b2c0;flex:1 1 180px}label.n{flex:0 0 130px}
 input{font:inherit;color:#fff;background:#211e28;border:1px solid #45404f;border-radius:8px;padding:9px 12px;width:100%}
 button{font:inherit;color:#fff;background:#2b2734;border:1px solid #45404f;border-radius:8px;padding:8px 14px;cursor:pointer}button:hover{background:#37323f}button.main{background:linear-gradient(90deg,#6a4dff,#c22bd6);border:0;padding:10px 18px;font-weight:600}
 :focus-visible{outline:2px solid #a694ff;outline-offset:2px}
 .card{background:#1b1822;border:1px solid #37323f;border-radius:10px;padding:16px;margin-bottom:12px}.card.off{opacity:.6}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .code{font:600 20px ui-monospace,Consolas,monospace;letter-spacing:.04em;margin-right:auto}.meta{color:#b7b2c0;margin:4px 0 12px}ul{list-style:none;margin:12px 0 0;padding:0}li{display:flex;gap:10px;align-items:center;border-top:1px solid #37323f;padding:8px 0}li span{color:#b7b2c0;margin-right:auto}li button{padding:3px 10px;font-size:13px}
 #msg{min-height:24px;color:#ff8f82}[hidden]{display:none!important}
+.dot{width:8px;height:8px;border-radius:50%;display:inline-block;margin-right:4px;flex-shrink:0}.dot.on{background:#4cff82;box-shadow:0 0 6px #4cff82}.dot.off{background:#555}
+.active-panel{background:linear-gradient(135deg,#1b1822,#211e30);border:1px solid #37323f;border-radius:10px;padding:16px;margin-bottom:20px}
+.active-panel .count{font-size:32px;font-weight:700;background:linear-gradient(90deg,#4cff82,#22ddaa);-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text}
+.active-grid{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.active-tag{background:#211e28;border:1px solid #37323f;border-radius:8px;padding:5px 12px;font-size:13px;display:flex;align-items:center;gap:6px}
+.active-tag .code-label{font-size:11px;color:#b7b2c0;margin-left:4px}
 </style><main><h1>YNS Client codes</h1><div id="msg" role="status"></div>
 <form id="login"><label>Password<input id="pw" type="password" autocomplete="current-password" required></label><button class="main">Sign in</button></form>
-<section id="app" hidden><form id="make"><label>Who is it for?<input id="label" maxlength="40" placeholder="A name or note"></label><label class="n">How many people<input id="max" type="number" min="1" max="1000" value="1" required></label><button class="main">Make a code</button></form><div id="list"></div></section></main>
+<section id="app" hidden><div id="active"></div><form id="make"><label>Who is it for?<input id="label" maxlength="40" placeholder="A name or note"></label><label class="n">How many people<input id="max" type="number" min="1" max="1000" value="1" required></label><button class="main">Make a code</button></form><h2>Codes</h2><div id="list"></div></section></main>
 <script>
 const $=i=>document.getElementById(i);let pw=sessionStorage.pw||"";
 const el=(t,c,s)=>{const e=document.createElement(t);if(c)e.className=c;if(s!=null)e.textContent=s;return e};
@@ -162,11 +167,21 @@ const btn=(s,f)=>{const b=el("button","",s);b.type="button";b.onclick=f;return b
 async function send(b){$("msg").textContent="";try{const r=await fetch("/api/admin",{method:"POST",headers:{"content-type":"application/json","x-password":encodeURIComponent(pw)},body:JSON.stringify(b)}),j=await r.json();
 if(!j.ok){$("msg").textContent=j.error;if(r.status===401){delete sessionStorage.pw;show(false)}return}sessionStorage.pw=pw;show(true);draw(j.codes)}catch(e){$("msg").textContent="Couldn't reach the server. Try again."}}
 function show(on){$("login").hidden=on;$("app").hidden=!on}
-function draw(codes){const l=$("list");l.replaceChildren();if(!codes.length)l.append(el("p","","No codes yet. Make your first one above."));
+function ago(ts){const s=Math.floor((Date.now()-ts)/1000);if(s<60)return "just now";if(s<3600)return Math.floor(s/60)+"m ago";if(s<86400)return Math.floor(s/3600)+"h ago";return Math.floor(s/86400)+"d ago"}
+function isOnline(ts){return Date.now()-ts<900000}
+function draw(codes){const l=$("list"),a=$("active");l.replaceChildren();a.replaceChildren();
+const allUsers=[];for(const c of codes)for(const u of c.users)allUsers.push({...u,codeLabel:c.label||c.code,codeActive:c.active,cheats:c.cheats});
+const online=allUsers.filter(u=>isOnline(u.seen));
+const panel=el("div","active-panel");const h=el("div","row");const cnt=el("div","count",String(online.length));
+h.append(cnt,el("span","",online.length===1?" player online":" players online"));panel.append(h);
+if(online.length){const g=el("div","active-grid");for(const u of online.sort((a,b)=>b.seen-a.seen)){const t=el("div","active-tag");const d=el("span","dot on");t.append(d,el("b","",u.name),el("span","code-label",u.codeLabel));g.append(t)}panel.append(g)}
+const total=allUsers.length;const meta=el("div","meta",total+" total users · "+online.length+" online now");panel.append(meta);a.append(panel);
+if(!codes.length)l.append(el("p","","No codes yet. Make your first one above."));
 for(const c of codes){const d=el("div","card"+(c.active?"":" off")),r=el("div","row"),copy=btn("Copy",async()=>{await navigator.clipboard.writeText(c.code);copy.textContent="Copied"});
+const onlineCount=c.users.filter(u=>isOnline(u.seen)).length;
 r.append(el("div","code",c.code),copy,btn("Reset",()=>confirm("Reset this code? You get a new code, and everyone using the old one is locked out.")&&send({action:"reset",id:c.id})),btn(c.active?"Turn off":"Turn on",()=>send({action:"toggle",id:c.id})),btn(c.cheats?"Cheats: on":"Cheats: off",()=>send({action:"cheats",id:c.id})),btn("Delete",()=>confirm("Delete this code? Everyone using it is locked out.")&&send({action:"delete",id:c.id})));
-d.append(r,el("div","meta",(c.label||"No note")+" · "+c.users.length+" of "+c.max+" used"+(c.active?"":" · turned off")));
-if(c.users.length){const u=el("ul");for(const p of c.users){const i=el("li");i.append(el("b","",p.name),el("span","","last seen "+new Date(p.seen).toLocaleString()),btn("Remove",()=>confirm("Remove "+p.name+"? They can use the code again unless you reset it.")&&send({action:"kick",id:c.id,uuid:p.uuid})));u.append(i)}d.append(u)}l.append(d)}}
+d.append(r,el("div","meta",(c.label||"No note")+" · "+c.users.length+" of "+c.max+" used"+(c.active?"":" · turned off")+(onlineCount?" · "+onlineCount+" online":"")));
+if(c.users.length){const u=el("ul");for(const p of c.users.sort((a,b)=>b.seen-a.seen)){const i=el("li");const dot=el("span","dot "+(isOnline(p.seen)?"on":"off"));i.append(dot,el("b","",p.name),el("span","",ago(p.seen)),btn("Remove",()=>confirm("Remove "+p.name+"? They can use the code again unless you reset it.")&&send({action:"kick",id:c.id,uuid:p.uuid})));u.append(i)}d.append(u)}l.append(d)}}
 $("login").onsubmit=e=>{e.preventDefault();pw=$("pw").value;send({action:"list"})};
 $("make").onsubmit=e=>{e.preventDefault();send({action:"create",label:$("label").value.trim(),max:$("max").value});$("label").value="";$("max").value=1};
 if(pw)send({action:"list"});
