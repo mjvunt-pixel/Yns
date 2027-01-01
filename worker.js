@@ -76,6 +76,20 @@ async function team(db, b) {
   return json({ ok: true, friends: r.results.filter(f => JSON.parse(f.friends).includes(me.name.toLowerCase())).map(({ friends: _, ...f }) => f) });
 }
 
+async function register(db, b) {
+  const uuid = String(b.uuid ?? "").toLowerCase(), name = String(b.name ?? "");
+  if (!/^[0-9a-f-]{36}$/.test(uuid) || !/^\w{1,16}$/.test(name)) return no("Bad request.", 400);
+  const existing = await db.prepare("SELECT token_hash FROM users WHERE uuid = ? AND code_id = 0").bind(uuid).first();
+  if (existing) {
+    const token = random(40);
+    await db.prepare("UPDATE users SET token_hash = ?, seen = ? WHERE uuid = ? AND code_id = 0").bind(await hash(token), Date.now(), uuid).run();
+    return json({ ok: true, token });
+  }
+  const token = random(40);
+  await db.prepare("INSERT INTO users VALUES (0, ?, ?, ?, ?)").bind(uuid, name, await hash(token), Date.now()).run();
+  return json({ ok: true, token });
+}
+
 async function admin(db, b) {
   const id = Number(b.id) || 0;
   switch (b.action) {
@@ -116,6 +130,7 @@ export default {
       if (path === "/api/redeem") return await redeem(env.DB, b, ip);
       if (path === "/api/check") return await check(env.DB, b);
       if (path === "/api/team") return await team(env.DB, b);
+      if (path === "/api/register") return await register(env.DB, b);
       if (path === "/api/admin") {
         if (await blocked(env.DB, ip)) return no("Too many tries. Wait 10 minutes.", 429);
         if (await hash(password(req)) !== await hash(env.ADMIN_PASSWORD)) { await wrong(env.DB, ip); return no("Wrong password.", 401); }
